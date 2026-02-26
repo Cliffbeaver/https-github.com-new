@@ -1,0 +1,303 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FOH Billing – A Shade Above Blinds</title>
+
+<style>
+body { font-family:-apple-system,BlinkMacSystemFont,sans-serif; margin:0; background:#f2f2f7; }
+header { padding:20px; background:white; box-shadow:0 2px 6px rgba(0,0,0,0.05); }
+h1 { font-size:20px; margin:0; }
+.brand { font-size:13px; color:#666; }
+.container { padding:20px; }
+.card { background:white; padding:18px; border-radius:14px; margin-bottom:18px; box-shadow:0 4px 12px rgba(0,0,0,0.06); }
+input, select { width:100%; padding:10px; margin:6px 0 12px 0; border-radius:10px; border:1px solid #ccc; font-size:16px; }
+button { background:black; color:white; padding:12px; border:none; border-radius:10px; font-size:14px; margin-top:6px; width:100%; }
+button.secondary { background:#444; }
+button.danger { background:#b00020; }
+button.small { width:auto; padding:6px 10px; font-size:12px; margin-right:6px; }
+button:disabled { background:#999; }
+.summary { font-weight:600; font-size:15px; margin:4px 0; }
+.tabs { position:fixed; bottom:0; left:0; right:0; display:flex; background:white; box-shadow:0 -2px 10px rgba(0,0,0,0.08); }
+.tab { flex:1; text-align:center; padding:15px; font-weight:600; cursor:pointer; }
+.tab.active { background:black; color:white; }
+.page { display:none; padding-bottom:110px; }
+.page.active { display:block; }
+.entry { border-bottom:1px solid #eee; padding:10px 0; font-size:14px; }
+.reportView { display:none; padding:40px; background:white; }
+.noPrint { margin-bottom:10px; }
+@media print {
+  body { background:white; }
+  .noPrint { display:none !important; }
+}
+</style>
+</head>
+
+<body>
+
+<header id="mainHeader">
+<h1>Folds of Honor Billing</h1>
+<div class="brand">A Shade Above Blinds – Internal Billing System</div>
+</header>
+
+<div class="container" id="appContainer">
+
+<div id="dashboardPage" class="page active">
+
+<div class="card">
+<h3>Billing Period</h3>
+<label>Start Date</label>
+<input type="date" id="startDate">
+<label>End Date</label>
+<input type="date" id="endDate">
+<button class="secondary" onclick="startNewCycle()">Start New 2-Week Cycle</button>
+</div>
+
+<div class="card">
+<h3>Daily Entry</h3>
+<input type="hidden" id="editIndex">
+<label>Date *</label>
+<input type="date" id="date">
+<label>Category *</label>
+<select id="category">
+<option value="">Select Category</option>
+<option>Design</option>
+<option>Admin</option>
+</select>
+<label>Description *</label>
+<input type="text" id="description">
+<label>Hours (>0) *</label>
+<input type="number" id="hours" step="0.1">
+<label>Total Miles (Round Trip) – optional</label>
+<input type="number" id="miles">
+<button onclick="saveEntry()">Save Entry</button>
+</div>
+
+<div class="card">
+<h3>Billing Summary</h3>
+<div class="summary">Billing Cycle: <span id="billingCycle"></span></div>
+<div class="summary">Total Hours: <span id="totalHours">0</span></div>
+<div class="summary">Labor Subtotal: $<span id="laborSubtotal">0</span></div>
+<div class="summary">Mileage Subtotal: $<span id="mileageSubtotal">0</span></div>
+<div class="summary">Total Invoice This Period: $<span id="invoiceTotal">0</span></div>
+<div class="summary">Remaining Retainer: $<span id="retainerRemaining">8000.00</span></div>
+</div>
+
+</div>
+
+<div id="entriesPage" class="page">
+<div class="card">
+<h3>Current Period Entries</h3>
+<div id="entryList"></div>
+<button onclick="showReport()">Generate Support Report</button>
+<button id="closeBtn" class="danger" onclick="closePeriod()" disabled>Close & Apply to Retainer</button>
+</div>
+</div>
+
+</div>
+
+<div class="tabs" id="tabsBar">
+<div class="tab active" onclick="showPage('dashboardPage',this)">Dashboard</div>
+<div class="tab" onclick="showPage('entriesPage',this)">Entries</div>
+</div>
+
+<div id="reportView" class="reportView"></div>
+
+<script>
+
+var PROJECT_RETAINER = 8000;
+var reportGenerated = false;
+
+var entries = JSON.parse(localStorage.getItem("fohEntriesHosted")) || [];
+var billingCycle = parseInt(localStorage.getItem("fohBillingCycle") || "1");
+var totalRetainerUsed = parseFloat(localStorage.getItem("fohRetainerUsed") || "0");
+var lastEndDate = localStorage.getItem("fohLastEndDate");
+
+document.getElementById("billingCycle").innerText = billingCycle;
+
+function showPage(id,el){
+var pages=document.querySelectorAll(".page");
+for(var i=0;i<pages.length;i++){ pages[i].classList.remove("active"); }
+document.getElementById(id).classList.add("active");
+var tabs=document.querySelectorAll(".tab");
+for(var i=0;i<tabs.length;i++){ tabs[i].classList.remove("active"); }
+el.classList.add("active");
+}
+
+function startNewCycle(){
+var start = lastEndDate ? new Date(lastEndDate) : new Date();
+if(lastEndDate){ start.setDate(start.getDate()+1); }
+var end = new Date(start);
+end.setDate(start.getDate()+13);
+document.getElementById("startDate").valueAsDate = start;
+document.getElementById("endDate").valueAsDate = end;
+}
+
+function enableClose(){ document.getElementById("closeBtn").disabled = !reportGenerated; }
+function invalidateReport(){ reportGenerated=false; enableClose(); }
+
+function saveEntry(){
+var date=document.getElementById("date").value;
+var category=document.getElementById("category").value;
+var description=document.getElementById("description").value.trim();
+var hours=parseFloat(document.getElementById("hours").value);
+var miles=parseFloat(document.getElementById("miles").value) || 0;
+var editIndex=document.getElementById("editIndex").value;
+
+if(!date || !category || !description || !hours || hours<=0){
+alert("Please complete all required fields. Hours must be greater than 0.");
+return;
+}
+
+var entry={date:date,category:category,description:description,hours:hours,miles:miles};
+
+if(editIndex===""){
+entries.push(entry);
+}else{
+entries[editIndex]=entry;
+document.getElementById("editIndex").value="";
+}
+
+localStorage.setItem("fohEntriesHosted",JSON.stringify(entries));
+invalidateReport();
+renderEntries();
+calculateTotals();
+clearForm();
+}
+
+function editEntry(index){
+var e=entries[index];
+document.getElementById("date").value=e.date;
+document.getElementById("category").value=e.category;
+document.getElementById("description").value=e.description;
+document.getElementById("hours").value=e.hours;
+document.getElementById("miles").value=e.miles;
+document.getElementById("editIndex").value=index;
+invalidateReport();
+showPage('dashboardPage',document.querySelectorAll('.tab')[0]);
+}
+
+function deleteEntry(index){
+entries.splice(index,1);
+localStorage.setItem("fohEntriesHosted",JSON.stringify(entries));
+invalidateReport();
+renderEntries();
+calculateTotals();
+}
+
+function clearForm(){
+document.getElementById("date").value="";
+document.getElementById("category").value="";
+document.getElementById("description").value="";
+document.getElementById("hours").value="";
+document.getElementById("miles").value="";
+}
+
+function calculateTotals(){
+var totalHours=0,labor=0,mileage=0;
+for(var i=0;i<entries.length;i++){
+totalHours+=entries[i].hours;
+labor+=entries[i].hours*200;
+var billable=entries[i].miles>20?entries[i].miles-20:0;
+mileage+=billable*0.725;
+}
+var total=labor+mileage;
+document.getElementById("totalHours").innerText=totalHours.toFixed(2);
+document.getElementById("laborSubtotal").innerText=labor.toFixed(2);
+document.getElementById("mileageSubtotal").innerText=mileage.toFixed(2);
+document.getElementById("invoiceTotal").innerText=total.toFixed(2);
+document.getElementById("retainerRemaining").innerText=(PROJECT_RETAINER-totalRetainerUsed).toFixed(2);
+}
+
+function renderEntries(){
+var list=document.getElementById("entryList");
+list.innerHTML="";
+for(var i=0;i<entries.length;i++){
+var e=entries[i];
+var div=document.createElement("div");
+div.className="entry";
+div.innerHTML=
+e.date+" | "+e.category+" | "+e.description+" | "+e.hours+" hrs | "+e.miles+" miles<br>"+
+"<button class='small' onclick='editEntry("+i+")'>Edit</button>"+
+"<button class='small danger' onclick='deleteEntry("+i+")'>Delete</button>";
+list.appendChild(div);
+}
+}
+
+function showReport(){
+reportGenerated=true;
+enableClose();
+var totalHours=0,labor=0,mileage=0;
+for(var i=0;i<entries.length;i++){
+totalHours+=entries[i].hours;
+labor+=entries[i].hours*200;
+var billable=entries[i].miles>20?entries[i].miles-20:0;
+mileage+=billable*0.725;
+}
+var total=labor+mileage;
+var remaining=(PROJECT_RETAINER-totalRetainerUsed-total).toFixed(2);
+
+var html="";
+html+="<div class='noPrint'>";
+html+="<button onclick='window.print()'>Print / Save as PDF</button>";
+html+="<button onclick='backToApp()' style='background:#444;margin-top:10px;'>Back to App</button>";
+html+="</div>";
+html+="<h2>A Shade Above Blinds</h2>";
+html+="<p>Support Report – Folds of Honor</p>";
+html+="<p><strong>Billing Cycle:</strong> "+billingCycle+"</p>";
+html+="<p><strong>Billing Period:</strong> "+document.getElementById("startDate").value+" – "+document.getElementById("endDate").value+"</p>";
+html+="<p><strong>Total Hours:</strong> "+totalHours.toFixed(2)+"</p>";
+html+="<p><strong>Labor Subtotal:</strong> $"+labor.toFixed(2)+"</p>";
+html+="<p><strong>Mileage Subtotal:</strong> $"+mileage.toFixed(2)+"</p>";
+html+="<p><strong>Total Invoice This Period:</strong> $"+total.toFixed(2)+"</p>";
+html+="<p><strong>Remaining Retainer After This Invoice:</strong> $"+remaining+"</p>";
+html+="<h3>Detailed Activity</h3>";
+html+="<table border='1' cellspacing='0' cellpadding='6' width='100%'>";
+html+="<tr><th>Date</th><th>Category</th><th>Description</th><th>Hours</th><th>Billable Miles</th></tr>";
+for(var i=0;i<entries.length;i++){
+var billable=entries[i].miles>20?entries[i].miles-20:0;
+html+="<tr><td>"+entries[i].date+"</td><td>"+entries[i].category+"</td><td>"+entries[i].description+"</td><td>"+entries[i].hours+"</td><td>"+billable+"</td></tr>";
+}
+html+="</table>";
+
+document.getElementById("mainHeader").style.display="none";
+document.getElementById("appContainer").style.display="none";
+document.getElementById("tabsBar").style.display="none";
+var reportDiv=document.getElementById("reportView");
+reportDiv.innerHTML=html;
+reportDiv.style.display="block";
+}
+
+function backToApp(){
+document.getElementById("reportView").style.display="none";
+document.getElementById("mainHeader").style.display="block";
+document.getElementById("appContainer").style.display="block";
+document.getElementById("tabsBar").style.display="flex";
+}
+
+function closePeriod(){
+var invoiceTotal=parseFloat(document.getElementById("invoiceTotal").innerText);
+totalRetainerUsed+=invoiceTotal;
+localStorage.setItem("fohRetainerUsed",totalRetainerUsed);
+entries=[];
+localStorage.setItem("fohEntriesHosted",JSON.stringify(entries));
+lastEndDate=document.getElementById("endDate").value;
+localStorage.setItem("fohLastEndDate",lastEndDate);
+billingCycle++;
+localStorage.setItem("fohBillingCycle",billingCycle);
+reportGenerated=false;
+enableClose();
+renderEntries();
+calculateTotals();
+document.getElementById("billingCycle").innerText=billingCycle;
+}
+
+renderEntries();
+calculateTotals();
+enableClose();
+</script>
+
+</body>
+</html>
