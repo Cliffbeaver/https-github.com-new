@@ -237,7 +237,9 @@ var billable=entries[i].miles>20?entries[i].miles-20:0;
 mileage+=billable*0.725;
 }
 var total=labor+mileage;
-var remaining=(PROJECT_RETAINER-totalRetainerUsed-total).toFixed(2);
+var remainingRaw = PROJECT_RETAINER - totalRetainerUsed - total;
+var remaining = remainingRaw < 0 ? 0 : remainingRaw;
+remaining = remaining.toFixed(2);
 
 var html="";
 html+="<div class='noPrint'>";
